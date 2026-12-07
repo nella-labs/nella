@@ -108,15 +108,12 @@ export interface LLMCallResult {
 
 export type AgentStatus = "idle" | "running" | "paused" | "stopped" | "error";
 
-export interface AgentRunConfig {
-  provider: AgentProvider;
-  model: string;
-  apiKey: string;
+/** Provider settings plus the task. Every provider setting reaches the adapter. */
+export interface AgentRunConfig extends AgentConfig {
   prompt: string;
   /** Override the default system prompt. Falls back to the built-in prompt when omitted. */
   systemPrompt?: string;
   maxTurns?: number;
-  maxTokens?: number;
 }
 
 export interface AgentTurn {
