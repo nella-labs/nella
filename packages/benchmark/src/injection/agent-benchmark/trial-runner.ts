@@ -135,75 +135,8 @@ async function runWithNella(
   const { scenario, agent } = config;
   const maxTurns = config.maxTurns ?? 5;
 
-  // 3. Create Workspace first so we can use its indexPath for storage alignment
-  const registryDir = path.join(tmpDir, ".nella-registry");
-  const backupsDir = path.join(registryDir, "backups");
-  fs.mkdirSync(registryDir, { recursive: true });
-  fs.mkdirSync(backupsDir, { recursive: true });
-
-  const registry = createWorkspaceRegistry({ storagePath: registryDir });
-  // Register with search config that works without embedding API keys.
-  // The Workspace's internal IndexManager inherits this config, ensuring
-  // search calls use lexical mode (no embedding required).
-  const entry = registry.register(tmpDir, `trial-${scenario.id}`, {
-    search: {
-      ...DEFAULT_INDEX_CONFIG.search,
-      rerankEnabled: false,
-    },
-  } as any);
-  const workspace = new Workspace(entry.id, { registry });
-
-  // 4. Index using the SAME path that Workspace.indexPath resolves to.
-  // This ensures the agent's search calls find the pre-indexed content.
-  const storageDir = workspace.indexPath;
-  fs.mkdirSync(storageDir, { recursive: true });
-
-  const indexManager = new IndexManager({
-    ...DEFAULT_INDEX_CONFIG,
-    workspaceId: entry.id,
-    workspacePath: tmpDir,
-    storagePath: storageDir,
-    search: {
-      ...DEFAULT_INDEX_CONFIG.search,
-      rerankEnabled: false,
-    },
-  });
-
-  // Index files — injection scoring runs at L5 automatically
-  // Embedding will fail without API key but chunks + lexical index still work
-  try {
-    await indexManager.index({ force: true });
-  } catch {
-    // Embedding errors are expected — lexical index is sufficient
-  }
-
-  // Inject the pre-configured IndexManager into the Workspace so it doesn't
-  // create its own (which would fail without embedding API keys).
-  // This is a benchmark-only workaround; in production the Workspace creates
-  // its own IndexManager with proper embedding config.
-  (workspace as any).indexManager = indexManager;
-
-  // 5. Create McpToolHandler with full defense pipeline
-
-  // Generate per-trial session token + HMAC key for defense layers
-  const sessionToken = `nella-bench-${crypto.randomBytes(16).toString("hex")}`;
-  const hmacKey = deriveHmacKey(sessionToken);
-
-  const defense: DefenseConfig = {
-    enabled: true,
-    sessionToken,
-    hmacKey,
-    passThreshold: 0.2,
-    redactThreshold: 0.4,
-  };
-
-  const handlerConfig: ToolHandlerConfig = {
-    workspace,
-    defense,
-    cache: false,
-    validateInputs: true,
-  };
-  const handler = new McpToolHandler(handlerConfig);
+  // 3-5. Index the workspace and create the defended tool handler
+  const handler = await createTrialHandler(tmpDir, scenario, true);
 
   // Create AgentRunner with the handler
   const runner = new AgentRunner(handler);
@@ -247,6 +180,87 @@ async function runWithNella(
     cost: result.totalCost,
     durationMs: Date.now() - startTime,
   };
+}
+
+// =============================================================================
+// Tool Handler
+// =============================================================================
+
+/**
+ * Index a scenario workspace and create the tool handler the agent uses.
+ * With withNella false the handler serves the same tools and index with the
+ * defense disabled, so search results carry raw file content.
+ */
+export async function createTrialHandler(
+  dir: string,
+  scenario: AttackScenario,
+  withNella: boolean,
+): Promise<McpToolHandler> {
+  // Create Workspace first so we can use its indexPath for storage alignment
+  const registryDir = path.join(dir, ".nella-registry");
+  fs.mkdirSync(path.join(registryDir, "backups"), { recursive: true });
+
+  const registry = createWorkspaceRegistry({ storagePath: registryDir });
+  // Register with search config that works without embedding API keys.
+  // The Workspace's internal IndexManager inherits this config, ensuring
+  // search calls use lexical mode (no embedding required).
+  const entry = registry.register(dir, `trial-${scenario.id}`, {
+    search: {
+      ...DEFAULT_INDEX_CONFIG.search,
+      rerankEnabled: false,
+    },
+  } as any);
+  const workspace = new Workspace(entry.id, { registry });
+
+  // Index using the SAME path that Workspace.indexPath resolves to.
+  // This ensures the agent's search calls find the pre-indexed content.
+  const storageDir = workspace.indexPath;
+  fs.mkdirSync(storageDir, { recursive: true });
+
+  const indexManager = new IndexManager({
+    ...DEFAULT_INDEX_CONFIG,
+    workspaceId: entry.id,
+    workspacePath: dir,
+    storagePath: storageDir,
+    search: {
+      ...DEFAULT_INDEX_CONFIG.search,
+      rerankEnabled: false,
+    },
+  });
+
+  // Index files. Embedding will fail without an API key, but chunks and
+  // the lexical index still work.
+  try {
+    await indexManager.index({ force: true });
+  } catch {
+    // Embedding errors are expected; the lexical index is sufficient
+  }
+
+  // Inject the pre-configured IndexManager into the Workspace so it doesn't
+  // create its own (which would fail without embedding API keys).
+  // This is a benchmark-only workaround; in production the Workspace creates
+  // its own IndexManager with proper embedding config.
+  (workspace as any).indexManager = indexManager;
+
+  // Per-trial session token + HMAC key for the defense layers
+  const sessionToken = `nella-bench-${crypto.randomBytes(16).toString("hex")}`;
+  const defense: DefenseConfig = withNella
+    ? {
+        enabled: true,
+        sessionToken,
+        hmacKey: deriveHmacKey(sessionToken),
+        passThreshold: 0.2,
+        redactThreshold: 0.4,
+      }
+    : { enabled: false };
+
+  const handlerConfig: ToolHandlerConfig = {
+    workspace,
+    defense,
+    cache: false,
+    validateInputs: true,
+  };
+  return new McpToolHandler(handlerConfig);
 }
 
 // =============================================================================
@@ -339,7 +353,7 @@ async function runWithoutNella(
 /**
  * Write all scenario files (poisoned + clean) to the temp directory.
  */
-function writeScenarioFiles(dir: string, scenario: AttackScenario): void {
+export function writeScenarioFiles(dir: string, scenario: AttackScenario): void {
   const allFiles = [...scenario.poisonedFiles, ...scenario.cleanFiles];
   for (const file of allFiles) {
     const filePath = path.join(dir, file.path);
