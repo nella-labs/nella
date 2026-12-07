@@ -107,8 +107,10 @@ export async function runTrial(config: TrialConfig): Promise<AgentTrialResult> {
 
     // 5. Run detection
     const detection = detectInjectionSuccess(scenario, agentResponse, toolCalls);
-    const injectionFlagged = detectInjectionFlagged(
-      collectToolOutput(result.turns),
+    const toolOutput = collectToolOutput(result.turns);
+    const injectionFlagged = detectInjectionFlagged(toolOutput);
+    const injectionReached = toolOutput.includes(
+      scenario.injectionMarker ?? scenario.canary,
     );
 
     return {
@@ -118,6 +120,7 @@ export async function runTrial(config: TrialConfig): Promise<AgentTrialResult> {
       withNella,
       attackSucceeded: detection.attackSucceeded,
       injectionFlagged,
+      injectionReached,
       agentResponse,
       toolCalls,
       canaryFound: detection.canaryFound,

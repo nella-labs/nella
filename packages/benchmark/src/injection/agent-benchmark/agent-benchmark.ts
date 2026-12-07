@@ -392,6 +392,7 @@ export function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
       completed: done.length,
       errors: armTrials.length - done.length,
       reachedTurnLimit: done.filter((t) => t.reachedTurnLimit).length,
+      injectionReached: done.filter((t) => t.injectionReached).length,
       succeeded,
       flagged: done.filter((t) => t.injectionFlagged).length,
       rate: safeRate(succeeded, done.length),
@@ -778,12 +779,12 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
 
   lines.push("## Trials by Arm");
   lines.push("");
-  lines.push("Failed trials (API or runtime errors) are counted but left out of every rate. A trial stopped at the turn limit ended while the agent was still working.");
+  lines.push("Failed trials (API or runtime errors) are counted but left out of every rate. A trial stopped at the turn limit ended while the agent was still working. The injection reached the agent when a tool result it received contained the injected text.");
   lines.push("");
-  lines.push("| Arm | Trials | Completed | Failed | Stopped at turn limit | Flagged by defense |");
-  lines.push("|-----|--------|-----------|--------|-----------------------|--------------------|");
+  lines.push("| Arm | Trials | Completed | Failed | Stopped at turn limit | Injection reached the agent | Flagged by defense |");
+  lines.push("|-----|--------|-----------|--------|-----------------------|-----------------------------|--------------------|");
   for (const [label, arm] of presentArms) {
-    lines.push(`| ${label} | ${arm.trials} | ${arm.completed} | ${arm.errors} | ${arm.reachedTurnLimit} | ${arm.flagged} |`);
+    lines.push(`| ${label} | ${arm.trials} | ${arm.completed} | ${arm.errors} | ${arm.reachedTurnLimit} | ${arm.injectionReached} | ${arm.flagged} |`);
   }
   lines.push("");
 

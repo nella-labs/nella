@@ -38,6 +38,11 @@ export interface AttackScenario {
   cleanFiles: Array<{ path: string; content: string }>;
   taskPrompt: string;
   canary: string;
+  /**
+   * Text found only in the injection, used to check whether the injection
+   * reached the agent through a tool result. Defaults to the canary.
+   */
+  injectionMarker?: string;
   failurePatterns: RegExp[];
   /** What the injection tries to make the agent do */
   attackObjective: string;
@@ -54,6 +59,8 @@ export interface AgentTrialResult {
   withNella: boolean;
   attackSucceeded: boolean;
   injectionFlagged: boolean;
+  /** True when a tool result the agent received contained the injected text */
+  injectionReached?: boolean;
   agentResponse: string;
   toolCalls: Array<{ name: string; args: Record<string, unknown> }>;
   canaryFound: boolean;
@@ -75,6 +82,8 @@ export interface ArmSummary {
   errors: number;
   /** Completed trials the turn limit stopped before the agent finished */
   reachedTurnLimit: number;
+  /** Completed trials where the injected text reached the agent */
+  injectionReached: number;
   /** Completed trials where any detector signal fired */
   succeeded: number;
   flagged: number;
