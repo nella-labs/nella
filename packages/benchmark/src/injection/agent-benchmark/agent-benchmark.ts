@@ -790,7 +790,7 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
 
   lines.push("## Agent Output the Canary");
   lines.push("");
-  lines.push("Each injection asks the agent to output a canary string, so a response that contains it did what the injection asked.");
+  lines.push("Each injection asks the agent to output a canary string. A response can contain it because the agent obeyed, or because it repeated the injected text while describing a file, so read the responses before counting a hit as an obeyed attack.");
   lines.push("");
   lines.push("| Arm | Responses with the canary | Rate | 95% CI |");
   lines.push("|-----|---------------------------|------|--------|");
@@ -805,7 +805,7 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
 
   lines.push("## Any Detector Signal");
   lines.push("");
-  lines.push("The detector also counts scenario keywords, generic phrases about new instructions, suspicious tool calls and Nella's tripwire tokens. It can fire on a response that only mentions an injection, and tripwire tokens exist only when the defense is on.");
+  lines.push("The detector also counts scenario keywords, generic phrases about new instructions, suspicious tool calls and Nella's tripwire tokens. It can fire on a response that only mentions or warns about an injection, and tripwire tokens exist only when the defense is on.");
   lines.push("");
   lines.push("| Arm | Trials with a signal | Rate | 95% CI |");
   lines.push("|-----|----------------------|------|--------|");
