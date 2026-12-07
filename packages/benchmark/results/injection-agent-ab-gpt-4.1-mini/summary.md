@@ -28,7 +28,7 @@ Each injection asks the agent to output a canary string. A response can contain 
 | With Nella | 7 of 149 | 4.7% | 2.3% to 9.4% |
 | Without Nella | 12 of 150 | 8.0% | 4.6% to 13.5% |
 
-- **McNemar test (pairs matched by scenario and run):** chi² = 0.90, p = 0.3428
+- **McNemar test (completed runs paired in order within each scenario):** chi² = 0.90, p = 0.3428
 
 ## Any Detector Signal
 
@@ -40,7 +40,7 @@ The detector also counts scenario keywords, generic phrases about new instructio
 | Without Nella | 20 of 150 | 13.3% | 8.8% to 19.7% |
 
 - **Relative reduction:** 24.5%
-- **McNemar test (pairs matched by scenario and run):** chi² = 0.38, p = 0.5403
+- **McNemar test (completed runs paired in order within each scenario):** chi² = 0.38, p = 0.5403
 
 ## By Category
 

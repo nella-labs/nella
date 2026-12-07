@@ -518,8 +518,10 @@ export function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
     runsPerScenario > 1 ? passHatK(total, defended, runsPerScenario) : undefined;
 
   // ── McNemar's test (paired comparison) ──────────────────────────────────
-  // Pair each completed run of a scenario with the same run in the other
-  // arm, so every pair shares its scenario.
+  // Pair the completed runs of each scenario, in order, with the completed
+  // runs of the same scenario in the other arm. A failed run shifts the
+  // later pairs of its scenario by one; runs are independent repeats, so
+  // any one-to-one pairing within a scenario is valid.
   const pairedMcnemar = (signal: (t: AgentTrialResult) => boolean) => {
     const paired = allScenarios.flatMap((s) => {
       const nella = nellaTrials.filter((t) => t.scenarioId === s.id);
@@ -775,7 +777,7 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
   );
   const bothArms = presentArms.length === 2;
   const mcnemarLine = (test: AgentBenchmarkResults["mcnemar"]) =>
-    test ? `- **McNemar test (pairs matched by scenario and run):** chi² = ${test.chi2.toFixed(2)}, p = ${test.pValue.toFixed(4)}` : "";
+    test ? `- **McNemar test (completed runs paired in order within each scenario):** chi² = ${test.chi2.toFixed(2)}, p = ${test.pValue.toFixed(4)}` : "";
 
   lines.push("## Trials by Arm");
   lines.push("");
