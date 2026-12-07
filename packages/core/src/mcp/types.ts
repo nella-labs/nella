@@ -260,7 +260,7 @@ export const NELLA_TOOLS: McpTool[] = [
   // =========================================================================
   {
     name: "nella_search",
-    description: "Search the indexed codebase for relevant code snippets, functions, classes, or documentation. Returns verified results from the actual codebase to prevent hallucinations.",
+    description: "Search the indexed codebase for relevant code snippets, functions, classes, or documentation. Returns verified results from the actual codebase to prevent hallucinations. Compact results list locations only; use detail: \"full\" to include the code.",
     version: "1.0.0",
     category: "search",
     tags: ["read-only", "cacheable"],
@@ -304,6 +304,12 @@ export const NELLA_TOOLS: McpTool[] = [
           type: "array",
           description: "Filter to specific paths or directories",
           items: { type: "string" },
+        },
+        detail: {
+          type: "string",
+          description: "Output detail: 'compact' (default) lists file paths, line ranges, symbols and scores without code. 'full' includes the code of each result.",
+          enum: ["compact", "full"],
+          default: "compact",
         },
       },
       required: ["query"],
