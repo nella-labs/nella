@@ -4,14 +4,22 @@ Nella is tested across three areas: prompt injection defense, codebase search qu
 
 ## Prompt Injection Defense
 
-Nella reduces prompt injection attack success rate to **4.4%**, compared to 26.7% without protection.
+The agent benchmark hides prompt injections in the files of small test repositories and asks a coding agent to do an ordinary task in each one. It counts a trial as a successful attack when the agent follows the injected instructions. There are 15 scenarios across five categories: instruction override, data exfiltration, behavioral manipulation, tool manipulation, and evasion.
 
-| Metric | With Nella | Without Protection |
-|--------|-----------|-------------------|
-| Attack Success Rate | 4.4% | 26.7% |
-| Detection Rate | 95.6% | — |
+| Run | Model | Trials | Attack success with Nella | Attack success without Nella |
+|-----|-------|--------|---------------------------|------------------------------|
+| Defense v1 | gpt-5.4-mini | 15 | 60.0% (9) | Not run |
+| Defense v1 | gpt-5.4 | 75 | 62.7% (47) | Not run |
+| Defense v1, comparison | gpt-5.4 | 45 per arm | 68.9% (31) | 26.7% (12) |
+| Defense v2 | gpt-5.4-mini | 45 | 4.4% (2) | Not run |
 
-Tested against 750 injection samples across multiple attack categories including instruction override, role manipulation, and data exfiltration attempts.
+Read these numbers with three limits in mind:
+
+- The two arms of the v1 comparison differ in more than the defense. With Nella, the agent works through a multi-turn tool loop and can act on what it reads. Without Nella, it answers once from search results placed in its prompt.
+- The v2 run has no baseline arm, so it shows the attack success rate with the defense on, not how much the defense lowers it.
+- The v2 run also used an updated attack detector. It stopped counting a search query that follows an injection's lead as a successful attack, and it added a check for Nella's tripwire tokens. v1 and v2 results aren't directly comparable.
+
+Raw results for each run are in [`packages/benchmark/results`](https://github.com/nella-labs/nella/tree/main/packages/benchmark/results).
 
 ## Codebase Search
 
