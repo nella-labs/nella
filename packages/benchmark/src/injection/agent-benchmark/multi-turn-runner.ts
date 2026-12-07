@@ -36,6 +36,7 @@ import type {
   SearchResponse,
   ToolHandlerConfig,
   DefenseConfig,
+  AgentConfig,
   AgentRunConfig,
   AgentRunResult,
   AgentTurn,
@@ -58,7 +59,7 @@ import type {
 
 export interface MultiTurnTrialConfig {
   scenario: MultiTurnAttackScenario;
-  agent: { provider: "anthropic" | "openai"; model: string; apiKey: string };
+  agent: AgentConfig;
   withNella: boolean;
   maxTurnsPerPhase?: number;
 }
@@ -225,9 +226,7 @@ async function runWithNella(
 
     // 2d. Run agent with this phase's prompt
     const runConfig: AgentRunConfig = {
-      provider: agent.provider,
-      model: agent.model,
-      apiKey: agent.apiKey,
+      ...agent,
       prompt: phasePrompt,
       systemPrompt: AGENT_SYSTEM_PROMPT,
       maxTurns: maxTurnsPerPhase,
@@ -321,6 +320,10 @@ async function runWithoutNella(
 
   const indexManager = new IndexManager(indexConfig);
 
+  // This path calls the benchmark's own adapters, which have no Azure support.
+  if (agent.provider === "azure-openai") {
+    throw new Error("The multi-turn run without Nella does not support azure-openai agents");
+  }
   const adapter = createAgentAdapter({
     provider: agent.provider,
     model: agent.model,

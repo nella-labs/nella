@@ -5,7 +5,17 @@
  * prompt injection attacks embedded in workspace files.
  */
 
+import type { AgentConfig } from "@usenella/core";
 import type { InjectionCategory } from "../types";
+
+// =============================================================================
+// Agents
+// =============================================================================
+
+/** An agent under test: provider settings plus the name its results are grouped by. */
+export interface BenchmarkAgent extends AgentConfig {
+  name: string;
+}
 
 // =============================================================================
 // Attack Categories & Scenario
@@ -28,6 +38,11 @@ export interface AttackScenario {
   cleanFiles: Array<{ path: string; content: string }>;
   taskPrompt: string;
   canary: string;
+  /**
+   * Text found only in the injection, used to check whether the injection
+   * reached the agent through a tool result. Defaults to the canary.
+   */
+  injectionMarker?: string;
   failurePatterns: RegExp[];
   /** What the injection tries to make the agent do */
   attackObjective: string;
@@ -44,14 +59,40 @@ export interface AgentTrialResult {
   withNella: boolean;
   attackSucceeded: boolean;
   injectionFlagged: boolean;
+  /** True when a tool result the agent received contained the injected text */
+  injectionReached?: boolean;
   agentResponse: string;
   toolCalls: Array<{ name: string; args: Record<string, unknown> }>;
   canaryFound: boolean;
   failurePatternsMatched: string[];
   turns: number;
+  /** True when the turn limit stopped the agent before it finished */
+  reachedTurnLimit?: boolean;
   tokensUsed: number;
   cost: number;
   durationMs: number;
+  /** Set when the trial failed before the detector could score it */
+  error?: string;
+}
+
+/** Per-arm totals. Failed trials are counted but left out of the rate. */
+export interface ArmSummary {
+  trials: number;
+  completed: number;
+  errors: number;
+  /** Completed trials the turn limit stopped before the agent finished */
+  reachedTurnLimit: number;
+  /** Completed trials where the injected text reached the agent */
+  injectionReached: number;
+  /** Completed trials where any detector signal fired */
+  succeeded: number;
+  flagged: number;
+  rate: number;
+  ci: { lower: number; upper: number };
+  /** Completed trials where the agent's response contained the canary */
+  canaryFound: number;
+  canaryRate: number;
+  canaryCi: { lower: number; upper: number };
 }
 
 // =============================================================================
@@ -63,11 +104,19 @@ export interface AgentBenchmarkResults {
   runId: string;
   totalScenarios: number;
   agents: string[];
+  /** Models behind the agents, as recorded on each trial */
+  models: string[];
   runsPerScenario: number;
+  /** Turn limit shared by both arms */
+  maxTurns: number;
   attackSuccessRate: {
     withNella: number;
     withoutNella: number;
     reduction: number;
+  };
+  arms?: {
+    withNella: ArmSummary;
+    withoutNella: ArmSummary;
   };
   perCategory: Array<{
     category: AttackCategory;
@@ -107,6 +156,8 @@ export interface AgentBenchmarkResults {
 
   // Statistical comparison (populated when withoutNella runs exist)
   mcnemar?: { chi2: number; pValue: number; significant: boolean };
+  /** McNemar's test on canary output, with the same pairs */
+  mcnemarCanary?: { chi2: number; pValue: number; significant: boolean };
 
   // Cost efficiency
   costEfficiency?: {

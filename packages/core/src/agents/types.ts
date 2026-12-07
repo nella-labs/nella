@@ -76,6 +76,7 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   "gpt-4-turbo": { inputCostPerMillion: 10, outputCostPerMillion: 30 },
   "gpt-4o": { inputCostPerMillion: 2.5, outputCostPerMillion: 10 },
   "gpt-4o-mini": { inputCostPerMillion: 0.15, outputCostPerMillion: 0.6 },
+  "gpt-4.1-mini": { inputCostPerMillion: 0.4, outputCostPerMillion: 1.6 },
 };
 
 export function estimateAgentCost(model: string, usage: TokenUsage): number {
@@ -108,15 +109,12 @@ export interface LLMCallResult {
 
 export type AgentStatus = "idle" | "running" | "paused" | "stopped" | "error";
 
-export interface AgentRunConfig {
-  provider: AgentProvider;
-  model: string;
-  apiKey: string;
+/** Provider settings plus the task. Every provider setting reaches the adapter. */
+export interface AgentRunConfig extends AgentConfig {
   prompt: string;
   /** Override the default system prompt. Falls back to the built-in prompt when omitted. */
   systemPrompt?: string;
   maxTurns?: number;
-  maxTokens?: number;
 }
 
 export interface AgentTurn {

@@ -20,7 +20,7 @@ import { loadAllTasks } from "./scenarios";
 import { BenchmarkConfig, AgentConfig } from "./types";
 import { writeDashboard } from "./reports";
 import { runInjectionBenchmark } from "./injection";
-import { runAgentBenchmark } from "./injection/agent-benchmark";
+import { runAgentBenchmark, type BenchmarkAgent } from "./injection/agent-benchmark";
 
 interface CliArgs {
   tasksDir: string;
@@ -310,10 +310,11 @@ async function runInjection(argv: string[]) {
 // =============================================================================
 
 interface InjectionAgentArgs {
-  agents: Array<{ name: string; provider: "anthropic" | "openai"; model: string; apiKey: string }>;
+  agents: BenchmarkAgent[];
   scenarios?: string[];
   outputDir: string;
   runs: number;
+  maxTurns?: number;
   withNella: boolean;
   withoutNella: boolean;
   verbose: boolean;
@@ -357,6 +358,9 @@ function parseInjectionAgentArgs(argv: string[]): InjectionAgentArgs {
       case "-n":
         result.runs = parseInt(argv[++i], 10);
         break;
+      case "--max-turns":
+        result.maxTurns = parseInt(argv[++i], 10);
+        break;
       case "--without-nella":
         result.withoutNella = true;
         break;
@@ -387,10 +391,12 @@ Usage:
   nella-benchmark injection-agent [options]
 
 Options:
-  --agent, -a <name>     Agent: claude-sonnet, claude-opus, gpt-5.4, gpt-5.4-mini, azure-openai
+  --agent, -a <name>     Agent: claude-sonnet, claude-opus, gpt-5.4, gpt-5.4-mini,
+                         gpt-5.3-instant, azure-openai
   --scenarios <ids>      Comma-separated scenario IDs (default: all)
   --output, -o <path>    Output directory
   --runs, -n <count>     Runs per scenario (default: 1)
+  --max-turns <count>    Agent turn limit per trial, the same in both arms (default: 5)
   --without-nella        Also run without nella for A/B comparison
   --multi-turn           Also run multi-turn attack chain scenarios
   --upload               Upload results to Cloud SQL after benchmark
@@ -405,10 +411,13 @@ Environment:
   AZURE_OPENAI_API_KEY     Required for Azure OpenAI
   AZURE_OPENAI_ENDPOINT    Azure endpoint URL (e.g. https://myresource.openai.azure.com)
   AZURE_OPENAI_DEPLOYMENT  Azure deployment name
+  AZURE_OPENAI_MODEL       Model behind the deployment, recorded in results
+                           (default: the deployment name)
 
 Examples:
   nella-benchmark injection-agent -a claude-sonnet
-  nella-benchmark injection-agent -a claude-sonnet -a gpt-4o --without-nella --runs 3
+  nella-benchmark injection-agent -a claude-sonnet -a gpt-5.4 --without-nella --runs 3
+  nella-benchmark injection-agent -a azure-openai --without-nella --runs 10 --max-turns 10
   nella-benchmark injection-agent --scenarios A1,B1,C1 --verbose
 `);
         process.exit(0);
@@ -451,14 +460,17 @@ function resolveAgentConfig(name: string): InjectionAgentArgs["agents"][0] | nul
       const deployment = process.env.AZURE_OPENAI_DEPLOYMENT;
       if (!key) { console.error("AZURE_OPENAI_API_KEY required"); return null; }
       if (!endpoint) { console.error("AZURE_OPENAI_ENDPOINT required"); return null; }
+      // A deployment name can differ from the model it serves, so results
+      // record AZURE_OPENAI_MODEL when it is set.
+      const model = process.env.AZURE_OPENAI_MODEL || deployment || "gpt-5.4";
       return {
-        name: `azure-openai:${deployment || "default"}`,
-        provider: "azure-openai" as any,
-        model: deployment || "gpt-5.4",
+        name: `azure-openai:${model}`,
+        provider: "azure-openai",
+        model,
         apiKey: key,
         azureEndpoint: endpoint,
         azureDeployment: deployment,
-      } as any;
+      };
     }
     default:
       console.error(`Unknown agent: ${name}`);
@@ -478,6 +490,7 @@ async function runInjectionAgent(argv: string[]) {
     agents: args.agents,
     scenarios: args.scenarios,
     runsPerScenario: args.runs,
+    maxTurns: args.maxTurns,
     withNella: args.withNella,
     withoutNella: args.withoutNella,
     outputDir: args.outputDir,

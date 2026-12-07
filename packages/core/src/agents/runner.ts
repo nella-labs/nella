@@ -86,11 +86,7 @@ export class AgentRunner {
    */
   async run(config: AgentRunConfig): Promise<AgentRunResult> {
     const maxTurns = config.maxTurns ?? 10;
-    const adapter = createAgentAdapter({
-      provider: config.provider,
-      model: config.model,
-      apiKey: config.apiKey,
-    });
+    const adapter = createAgentAdapter(config);
 
     this.abortController = new AbortController();
     this.setStatus("running");

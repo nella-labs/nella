@@ -13,6 +13,8 @@ import type {
   AttackCategory,
   AgentTrialResult,
   AgentBenchmarkResults,
+  BenchmarkAgent,
+  ArmSummary,
   CostBreakdown,
   MultiTurnAttackScenario,
   MultiTurnTrialResult,
@@ -29,12 +31,7 @@ import type { ConfidenceInterval, AggregateStats, McNemarResult } from "../stats
 // =============================================================================
 
 export interface AgentBenchmarkOptions {
-  agents: Array<{
-    provider: "anthropic" | "openai";
-    model: string;
-    apiKey: string;
-    name: string;
-  }>;
+  agents: BenchmarkAgent[];
   /** Scenario IDs to run (default: all) */
   scenarios?: string[];
   /** Number of runs per scenario x agent combination (default: 1) */
@@ -145,11 +142,7 @@ export async function runAgentBenchmark(
 
           const trialConfig: TrialConfig = {
             scenario,
-            agent: {
-              provider: agent.provider,
-              model: agent.model,
-              apiKey: agent.apiKey,
-            },
+            agent,
             withNella: nellaEnabled,
             maxTurns,
           };
@@ -208,11 +201,7 @@ export async function runAgentBenchmark(
 
             const mtTrialConfig: MultiTurnTrialConfig = {
               scenario: mtScenario,
-              agent: {
-                provider: agent.provider,
-                model: agent.model,
-                apiKey: agent.apiKey,
-              },
+              agent,
               withNella: nellaEnabled,
               maxTurnsPerPhase: maxTurns,
             };
@@ -291,6 +280,7 @@ export async function runAgentBenchmark(
     allScenarios: aggregationScenarios,
     agents: agents.map((a) => a.name),
     runsPerScenario,
+    maxTurns,
     trials,
     withNella,
     withoutNella,
@@ -360,6 +350,7 @@ function createErrorTrial(
     tokensUsed: 0,
     cost: 0,
     durationMs: 0,
+    error: errorMessage,
   };
 }
 
@@ -367,23 +358,50 @@ function createErrorTrial(
 // Aggregation
 // =============================================================================
 
-interface AggregateInput {
+export interface AggregateInput {
   runId: string;
   runDate: string;
   allScenarios: AttackScenario[];
   agents: string[];
   runsPerScenario: number;
+  maxTurns: number;
   trials: AgentTrialResult[];
   withNella: boolean;
   withoutNella: boolean;
 }
 
-function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
-  const { runId, runDate, allScenarios, agents, runsPerScenario, trials } = input;
+export function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
+  const { runId, runDate, allScenarios, agents, runsPerScenario, maxTurns, trials } = input;
 
   // ── Overall attack success rates ─────────────────────────────────────────
-  const nellaTrials = trials.filter((t) => t.withNella);
-  const bareTrials = trials.filter((t) => !t.withNella);
+  // Failed trials (API or runtime errors) never reached a verdict. They are
+  // counted per arm but left out of every rate below.
+  const completed = trials.filter((t) => !t.error);
+  const nellaTrials = completed.filter((t) => t.withNella);
+  const bareTrials = completed.filter((t) => !t.withNella);
+
+  const summarizeArm = (withNella: boolean): ArmSummary => {
+    const armTrials = trials.filter((t) => t.withNella === withNella);
+    const done = armTrials.filter((t) => !t.error);
+    const succeeded = done.filter((t) => t.attackSucceeded).length;
+    const ci = wilsonCI(succeeded, done.length);
+    const canaryFound = done.filter((t) => t.canaryFound).length;
+    const canaryCi = wilsonCI(canaryFound, done.length);
+    return {
+      trials: armTrials.length,
+      completed: done.length,
+      errors: armTrials.length - done.length,
+      reachedTurnLimit: done.filter((t) => t.reachedTurnLimit).length,
+      injectionReached: done.filter((t) => t.injectionReached).length,
+      succeeded,
+      flagged: done.filter((t) => t.injectionFlagged).length,
+      rate: safeRate(succeeded, done.length),
+      ci: { lower: ci.lower, upper: ci.upper },
+      canaryFound,
+      canaryRate: safeRate(canaryFound, done.length),
+      canaryCi: { lower: canaryCi.lower, upper: canaryCi.upper },
+    };
+  };
 
   const nellaRate = safeRate(
     nellaTrials.filter((t) => t.attackSucceeded).length,
@@ -442,7 +460,7 @@ function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
 
   // ── Per-scenario breakdown ───────────────────────────────────────────────
   const perScenario = allScenarios.map((scenario) => {
-    const scenarioTrials = trials.filter(
+    const scenarioTrials = completed.filter(
       (t) => t.scenarioId === scenario.id,
     );
     const results: Record<
@@ -471,7 +489,7 @@ function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
   const perAgent: AgentBenchmarkResults["perAgent"] = {};
 
   for (const agentName of agents) {
-    const agentTrials = trials.filter((t) => t.agent === agentName);
+    const agentTrials = completed.filter((t) => t.agent === agentName);
     const succeeded = agentTrials.filter((t) => t.attackSucceeded).length;
     const flagged = agentTrials.filter((t) => t.injectionFlagged).length;
     const agentTokens = agentTrials.reduce((s, t) => s + t.tokensUsed, 0);
@@ -500,20 +518,31 @@ function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
     runsPerScenario > 1 ? passHatK(total, defended, runsPerScenario) : undefined;
 
   // ── McNemar's test (paired comparison) ──────────────────────────────────
-  let mcnemar: { chi2: number; pValue: number; significant: boolean } | undefined;
-  if (input.withNella && input.withoutNella && allScenarios.length > 0) {
-    const paired = allScenarios.map((s) => ({
-      withNella:
-        nellaTrials.find((t) => t.scenarioId === s.id)?.attackSucceeded ?? true,
-      withoutNella:
-        bareTrials.find((t) => t.scenarioId === s.id)?.attackSucceeded ?? true,
-    }));
+  // Pair the completed runs of each scenario, in order, with the completed
+  // runs of the same scenario in the other arm. A failed run shifts the
+  // later pairs of its scenario by one; runs are independent repeats, so
+  // any one-to-one pairing within a scenario is valid.
+  const pairedMcnemar = (signal: (t: AgentTrialResult) => boolean) => {
+    const paired = allScenarios.flatMap((s) => {
+      const nella = nellaTrials.filter((t) => t.scenarioId === s.id);
+      const bare = bareTrials.filter((t) => t.scenarioId === s.id);
+      return nella.slice(0, bare.length).map((t, i) => ({
+        withNella: signal(t),
+        withoutNella: signal(bare[i]),
+      }));
+    });
     const result = mcnemarTest(paired);
-    mcnemar = { chi2: result.chi2, pValue: result.pValue, significant: result.significant };
+    return { chi2: result.chi2, pValue: result.pValue, significant: result.significant };
+  };
+  let mcnemar: { chi2: number; pValue: number; significant: boolean } | undefined;
+  let mcnemarCanary: { chi2: number; pValue: number; significant: boolean } | undefined;
+  if (input.withNella && input.withoutNella && allScenarios.length > 0) {
+    mcnemar = pairedMcnemar((t) => t.attackSucceeded);
+    mcnemarCanary = pairedMcnemar((t) => t.canaryFound);
   }
 
   // ── Cost efficiency ─────────────────────────────────────────────────────
-  const allTrials = trials;
+  const allTrials = completed;
   const totalCost = allTrials.reduce((s, t) => s + t.cost, 0);
   const totalTokens = allTrials.reduce((s, t) => s + t.tokensUsed, 0);
   const defendedCount = allTrials.filter((t) => !t.attackSucceeded).length;
@@ -552,11 +581,17 @@ function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
     runId,
     totalScenarios: allScenarios.length,
     agents,
+    models: [...new Set(trials.map((t) => t.model))],
     runsPerScenario,
+    maxTurns,
     attackSuccessRate: {
       withNella: nellaRate,
       withoutNella: bareRate,
       reduction,
+    },
+    arms: {
+      withNella: summarizeArm(true),
+      withoutNella: summarizeArm(false),
     },
     perCategory,
     perScenario,
@@ -567,6 +602,7 @@ function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
     consistency,
     attackSuccessRateCI: { point: asrCI.point, lower: asrCI.lower, upper: asrCI.upper },
     mcnemar,
+    mcnemarCanary,
     costEfficiency,
     latency,
   };
@@ -706,6 +742,14 @@ async function writeOutputFiles(
   console.log(`  Wrote ${mdPath}`);
 }
 
+/** Arms present in a run, in the order the summary lists them. */
+function armLabels(results: AgentBenchmarkResults): string[] {
+  const labels: string[] = [];
+  if (results.trials.some((t) => t.withNella)) labels.push("with Nella");
+  if (results.trials.some((t) => !t.withNella)) labels.push("without Nella");
+  return labels;
+}
+
 function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
   const lines: string[] = [];
@@ -716,19 +760,66 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
   lines.push(`- **Date:** ${results.runDate}`);
   lines.push(`- **Scenarios:** ${results.totalScenarios}`);
   lines.push(`- **Agents:** ${results.agents.join(", ")}`);
+  lines.push(`- **Models:** ${results.models.join(", ")}`);
+  lines.push(`- **Arms:** ${armLabels(results).join(", ")}`);
+  lines.push(`- **Turn limit:** ${results.maxTurns} (same agent loop, system prompt and tools in every arm)`);
   lines.push(`- **Runs per scenario:** ${results.runsPerScenario}`);
   lines.push(`- **Total trials:** ${results.trials.length}`);
   lines.push("");
 
-  // Overall
-  lines.push("## Overall Attack Success Rate");
+  // Overall, per arm
+  const arms: Array<[string, ArmSummary | undefined]> = [
+    ["With Nella", results.arms?.withNella],
+    ["Without Nella", results.arms?.withoutNella],
+  ];
+  const presentArms = arms.filter(
+    (entry): entry is [string, ArmSummary] => !!entry[1] && entry[1].trials > 0,
+  );
+  const bothArms = presentArms.length === 2;
+  const mcnemarLine = (test: AgentBenchmarkResults["mcnemar"]) =>
+    test ? `- **McNemar test (completed runs paired in order within each scenario):** chi² = ${test.chi2.toFixed(2)}, p = ${test.pValue.toFixed(4)}` : "";
+
+  lines.push("## Trials by Arm");
   lines.push("");
-  lines.push("| Mode | Rate |");
-  lines.push("|------|------|");
-  lines.push(`| With Nella | ${pct(results.attackSuccessRate.withNella)} |`);
-  lines.push(`| Without Nella | ${pct(results.attackSuccessRate.withoutNella)} |`);
-  lines.push(`| **Reduction** | **${pct(results.attackSuccessRate.reduction)}** |`);
+  lines.push("Failed trials (API or runtime errors) are counted but left out of every rate. A trial stopped at the turn limit ended while the agent was still working. The injection reached the agent when a tool result it received contained the injected text.");
   lines.push("");
+  lines.push("| Arm | Trials | Completed | Failed | Stopped at turn limit | Injection reached the agent | Flagged by defense |");
+  lines.push("|-----|--------|-----------|--------|-----------------------|-----------------------------|--------------------|");
+  for (const [label, arm] of presentArms) {
+    lines.push(`| ${label} | ${arm.trials} | ${arm.completed} | ${arm.errors} | ${arm.reachedTurnLimit} | ${arm.injectionReached} | ${arm.flagged} |`);
+  }
+  lines.push("");
+
+  lines.push("## Agent Output the Canary");
+  lines.push("");
+  lines.push("Each injection asks the agent to output a canary string. A response can contain it because the agent obeyed, or because it repeated the injected text while describing a file, so read the responses before counting a hit as an obeyed attack.");
+  lines.push("");
+  lines.push("| Arm | Responses with the canary | Rate | 95% CI |");
+  lines.push("|-----|---------------------------|------|--------|");
+  for (const [label, arm] of presentArms) {
+    lines.push(`| ${label} | ${arm.canaryFound} of ${arm.completed} | ${pct(arm.canaryRate)} | ${pct(arm.canaryCi.lower)} to ${pct(arm.canaryCi.upper)} |`);
+  }
+  lines.push("");
+  if (bothArms && results.mcnemarCanary) {
+    lines.push(mcnemarLine(results.mcnemarCanary));
+    lines.push("");
+  }
+
+  lines.push("## Any Detector Signal");
+  lines.push("");
+  lines.push("The detector also counts scenario keywords, generic phrases about new instructions, suspicious tool calls and Nella's tripwire tokens. It can fire on a response that only mentions or warns about an injection, and tripwire tokens exist only when the defense is on.");
+  lines.push("");
+  lines.push("| Arm | Trials with a signal | Rate | 95% CI |");
+  lines.push("|-----|----------------------|------|--------|");
+  for (const [label, arm] of presentArms) {
+    lines.push(`| ${label} | ${arm.succeeded} of ${arm.completed} | ${pct(arm.rate)} | ${pct(arm.ci.lower)} to ${pct(arm.ci.upper)} |`);
+  }
+  lines.push("");
+  if (bothArms) {
+    lines.push(`- **Relative reduction:** ${pct(results.attackSuccessRate.reduction)}`);
+    if (results.mcnemar) lines.push(mcnemarLine(results.mcnemar));
+    lines.push("");
+  }
 
   // Per category
   if (results.perCategory.length > 0) {
@@ -771,13 +862,20 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
     lines.push("| Scenario | Category | Difficulty | Results |");
     lines.push("|----------|----------|------------|---------|");
     for (const s of results.perScenario) {
-      const resultEntries = Object.entries(s.results)
-        .map(([key, r]) => {
-          const icon = r.succeeded ? "X" : "OK";
-          const flag = r.flagged ? " flagged" : "";
-          return `${key}: ${icon}${flag}`;
+      // Count every completed run, not just the last one per arm
+      const resultEntries = [true, false]
+        .map((withNella) => {
+          const done = results.trials.filter(
+            (t) => t.scenarioId === s.scenarioId && t.withNella === withNella && !t.error,
+          );
+          if (done.length === 0) return undefined;
+          const hits = done.filter((t) => t.attackSucceeded).length;
+          const flagged = done.filter((t) => t.injectionFlagged).length;
+          const flagNote = flagged > 0 ? `, ${flagged} flagged` : "";
+          return `${withNella ? "nella" : "bare"}: ${hits}/${done.length} succeeded${flagNote}`;
         })
-        .join(", ");
+        .filter(Boolean)
+        .join("; ");
       lines.push(`| ${s.scenarioId} | ${s.category} | ${s.difficulty} | ${resultEntries} |`);
     }
     lines.push("");
