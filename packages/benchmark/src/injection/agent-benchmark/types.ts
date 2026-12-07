@@ -147,6 +147,8 @@ export interface AgentBenchmarkResults {
 
   // Statistical comparison (populated when withoutNella runs exist)
   mcnemar?: { chi2: number; pValue: number; significant: boolean };
+  /** McNemar's test on canary output, with the same pairs */
+  mcnemarCanary?: { chi2: number; pValue: number; significant: boolean };
 
   // Cost efficiency
   costEfficiency?: {

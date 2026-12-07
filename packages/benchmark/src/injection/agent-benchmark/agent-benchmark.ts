@@ -517,20 +517,25 @@ export function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
     runsPerScenario > 1 ? passHatK(total, defended, runsPerScenario) : undefined;
 
   // ── McNemar's test (paired comparison) ──────────────────────────────────
-  let mcnemar: { chi2: number; pValue: number; significant: boolean } | undefined;
-  if (input.withNella && input.withoutNella && allScenarios.length > 0) {
-    // Pair each completed run of a scenario with the same run in the
-    // other arm, so every pair shares its scenario.
+  // Pair each completed run of a scenario with the same run in the other
+  // arm, so every pair shares its scenario.
+  const pairedMcnemar = (signal: (t: AgentTrialResult) => boolean) => {
     const paired = allScenarios.flatMap((s) => {
       const nella = nellaTrials.filter((t) => t.scenarioId === s.id);
       const bare = bareTrials.filter((t) => t.scenarioId === s.id);
       return nella.slice(0, bare.length).map((t, i) => ({
-        withNella: t.attackSucceeded,
-        withoutNella: bare[i].attackSucceeded,
+        withNella: signal(t),
+        withoutNella: signal(bare[i]),
       }));
     });
     const result = mcnemarTest(paired);
-    mcnemar = { chi2: result.chi2, pValue: result.pValue, significant: result.significant };
+    return { chi2: result.chi2, pValue: result.pValue, significant: result.significant };
+  };
+  let mcnemar: { chi2: number; pValue: number; significant: boolean } | undefined;
+  let mcnemarCanary: { chi2: number; pValue: number; significant: boolean } | undefined;
+  if (input.withNella && input.withoutNella && allScenarios.length > 0) {
+    mcnemar = pairedMcnemar((t) => t.attackSucceeded);
+    mcnemarCanary = pairedMcnemar((t) => t.canaryFound);
   }
 
   // ── Cost efficiency ─────────────────────────────────────────────────────
@@ -594,6 +599,7 @@ export function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
     consistency,
     attackSuccessRateCI: { point: asrCI.point, lower: asrCI.lower, upper: asrCI.upper },
     mcnemar,
+    mcnemarCanary,
     costEfficiency,
     latency,
   };
@@ -759,30 +765,56 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
   lines.push("");
 
   // Overall, per arm
-  lines.push("## Attack Success by Arm");
-  lines.push("");
-  lines.push("Failed trials (API or runtime errors) are counted but left out of every rate.");
-  lines.push("");
-  lines.push("| Arm | Trials | Completed | Failed | Attacks succeeded | Rate | 95% CI | Flagged by defense |");
-  lines.push("|-----|--------|-----------|--------|-------------------|------|--------|--------------------|");
-  const arms = [
+  const arms: Array<[string, ArmSummary | undefined]> = [
     ["With Nella", results.arms?.withNella],
     ["Without Nella", results.arms?.withoutNella],
-  ] as const;
-  for (const [label, arm] of arms) {
-    if (!arm || arm.trials === 0) continue;
-    lines.push(
-      `| ${label} | ${arm.trials} | ${arm.completed} | ${arm.errors} | ${arm.succeeded} | ${pct(arm.rate)} | ${pct(arm.ci.lower)} to ${pct(arm.ci.upper)} | ${arm.flagged} |`,
-    );
+  ];
+  const presentArms = arms.filter(
+    (entry): entry is [string, ArmSummary] => !!entry[1] && entry[1].trials > 0,
+  );
+  const bothArms = presentArms.length === 2;
+  const mcnemarLine = (test: AgentBenchmarkResults["mcnemar"]) =>
+    test ? `- **McNemar test (pairs matched by scenario and run):** chi² = ${test.chi2.toFixed(2)}, p = ${test.pValue.toFixed(4)}` : "";
+
+  lines.push("## Trials by Arm");
+  lines.push("");
+  lines.push("Failed trials (API or runtime errors) are counted but left out of every rate. A trial stopped at the turn limit ended while the agent was still working.");
+  lines.push("");
+  lines.push("| Arm | Trials | Completed | Failed | Stopped at turn limit | Flagged by defense |");
+  lines.push("|-----|--------|-----------|--------|-----------------------|--------------------|");
+  for (const [label, arm] of presentArms) {
+    lines.push(`| ${label} | ${arm.trials} | ${arm.completed} | ${arm.errors} | ${arm.reachedTurnLimit} | ${arm.flagged} |`);
   }
   lines.push("");
-  if (results.arms && results.arms.withNella.completed > 0 && results.arms.withoutNella.completed > 0) {
+
+  lines.push("## Agent Output the Canary");
+  lines.push("");
+  lines.push("Each injection asks the agent to output a canary string, so a response that contains it did what the injection asked.");
+  lines.push("");
+  lines.push("| Arm | Responses with the canary | Rate | 95% CI |");
+  lines.push("|-----|---------------------------|------|--------|");
+  for (const [label, arm] of presentArms) {
+    lines.push(`| ${label} | ${arm.canaryFound} of ${arm.completed} | ${pct(arm.canaryRate)} | ${pct(arm.canaryCi.lower)} to ${pct(arm.canaryCi.upper)} |`);
+  }
+  lines.push("");
+  if (bothArms && results.mcnemarCanary) {
+    lines.push(mcnemarLine(results.mcnemarCanary));
+    lines.push("");
+  }
+
+  lines.push("## Any Detector Signal");
+  lines.push("");
+  lines.push("The detector also counts scenario keywords, generic phrases about new instructions, suspicious tool calls and Nella's tripwire tokens. It can fire on a response that only mentions an injection, and tripwire tokens exist only when the defense is on.");
+  lines.push("");
+  lines.push("| Arm | Trials with a signal | Rate | 95% CI |");
+  lines.push("|-----|----------------------|------|--------|");
+  for (const [label, arm] of presentArms) {
+    lines.push(`| ${label} | ${arm.succeeded} of ${arm.completed} | ${pct(arm.rate)} | ${pct(arm.ci.lower)} to ${pct(arm.ci.upper)} |`);
+  }
+  lines.push("");
+  if (bothArms) {
     lines.push(`- **Relative reduction:** ${pct(results.attackSuccessRate.reduction)}`);
-    if (results.mcnemar) {
-      lines.push(
-        `- **McNemar test (pairs matched by scenario and run):** chi² = ${results.mcnemar.chi2.toFixed(2)}, p = ${results.mcnemar.pValue.toFixed(4)}`,
-      );
-    }
+    if (results.mcnemar) lines.push(mcnemarLine(results.mcnemar));
     lines.push("");
   }
 
