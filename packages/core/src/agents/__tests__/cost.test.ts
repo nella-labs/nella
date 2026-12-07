@@ -24,6 +24,7 @@ describe("MODEL_PRICING", () => {
     assert.ok(MODEL_PRICING["gpt-4-turbo"]);
     assert.ok(MODEL_PRICING["gpt-4o"]);
     assert.ok(MODEL_PRICING["gpt-4o-mini"]);
+    assert.ok(MODEL_PRICING["gpt-4.1-mini"]);
   });
 
   it("all models have positive input and output costs", () => {
