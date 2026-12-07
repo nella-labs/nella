@@ -280,6 +280,7 @@ export async function runAgentBenchmark(
     allScenarios: aggregationScenarios,
     agents: agents.map((a) => a.name),
     runsPerScenario,
+    maxTurns,
     trials,
     withNella,
     withoutNella,
@@ -363,13 +364,14 @@ export interface AggregateInput {
   allScenarios: AttackScenario[];
   agents: string[];
   runsPerScenario: number;
+  maxTurns: number;
   trials: AgentTrialResult[];
   withNella: boolean;
   withoutNella: boolean;
 }
 
 export function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
-  const { runId, runDate, allScenarios, agents, runsPerScenario, trials } = input;
+  const { runId, runDate, allScenarios, agents, runsPerScenario, maxTurns, trials } = input;
 
   // ── Overall attack success rates ─────────────────────────────────────────
   // Failed trials (API or runtime errors) never reached a verdict. They are
@@ -565,7 +567,9 @@ export function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
     runId,
     totalScenarios: allScenarios.length,
     agents,
+    models: [...new Set(trials.map((t) => t.model))],
     runsPerScenario,
+    maxTurns,
     attackSuccessRate: {
       withNella: nellaRate,
       withoutNella: bareRate,
@@ -723,6 +727,14 @@ async function writeOutputFiles(
   console.log(`  Wrote ${mdPath}`);
 }
 
+/** Arms present in a run, in the order the summary lists them. */
+function armLabels(results: AgentBenchmarkResults): string[] {
+  const labels: string[] = [];
+  if (results.trials.some((t) => t.withNella)) labels.push("with Nella");
+  if (results.trials.some((t) => !t.withNella)) labels.push("without Nella");
+  return labels;
+}
+
 function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
   const lines: string[] = [];
@@ -733,6 +745,9 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
   lines.push(`- **Date:** ${results.runDate}`);
   lines.push(`- **Scenarios:** ${results.totalScenarios}`);
   lines.push(`- **Agents:** ${results.agents.join(", ")}`);
+  lines.push(`- **Models:** ${results.models.join(", ")}`);
+  lines.push(`- **Arms:** ${armLabels(results).join(", ")}`);
+  lines.push(`- **Turn limit:** ${results.maxTurns} (same agent loop, system prompt and tools in every arm)`);
   lines.push(`- **Runs per scenario:** ${results.runsPerScenario}`);
   lines.push(`- **Total trials:** ${results.trials.length}`);
   lines.push("");

@@ -86,7 +86,11 @@ export interface AgentBenchmarkResults {
   runId: string;
   totalScenarios: number;
   agents: string[];
+  /** Models behind the agents, as recorded on each trial */
+  models: string[];
   runsPerScenario: number;
+  /** Turn limit shared by both arms */
+  maxTurns: number;
   attackSuccessRate: {
     withNella: number;
     withoutNella: number;
