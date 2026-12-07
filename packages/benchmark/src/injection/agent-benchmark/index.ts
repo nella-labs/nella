@@ -1,4 +1,4 @@
-export type { AttackScenario, AgentTrialResult, AgentBenchmarkResults, AttackCategory } from "./types";
+export type { AttackScenario, AgentTrialResult, AgentBenchmarkResults, AttackCategory, BenchmarkAgent } from "./types";
 export type { MultiTurnAttackScenario, MultiTurnTrialResult, AttackPhase } from "./types";
 export { getScenarios, getScenarioById } from "./scenarios";
 export { getMultiTurnScenarios, getMultiTurnScenarioById } from "./multi-turn-scenarios";

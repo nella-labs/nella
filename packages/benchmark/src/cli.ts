@@ -20,7 +20,7 @@ import { loadAllTasks } from "./scenarios";
 import { BenchmarkConfig, AgentConfig } from "./types";
 import { writeDashboard } from "./reports";
 import { runInjectionBenchmark } from "./injection";
-import { runAgentBenchmark } from "./injection/agent-benchmark";
+import { runAgentBenchmark, type BenchmarkAgent } from "./injection/agent-benchmark";
 
 interface CliArgs {
   tasksDir: string;
@@ -310,7 +310,7 @@ async function runInjection(argv: string[]) {
 // =============================================================================
 
 interface InjectionAgentArgs {
-  agents: Array<{ name: string; provider: "anthropic" | "openai"; model: string; apiKey: string }>;
+  agents: BenchmarkAgent[];
   scenarios?: string[];
   outputDir: string;
   runs: number;
@@ -405,6 +405,8 @@ Environment:
   AZURE_OPENAI_API_KEY     Required for Azure OpenAI
   AZURE_OPENAI_ENDPOINT    Azure endpoint URL (e.g. https://myresource.openai.azure.com)
   AZURE_OPENAI_DEPLOYMENT  Azure deployment name
+  AZURE_OPENAI_MODEL       Model behind the deployment, recorded in results
+                           (default: the deployment name)
 
 Examples:
   nella-benchmark injection-agent -a claude-sonnet
@@ -451,14 +453,17 @@ function resolveAgentConfig(name: string): InjectionAgentArgs["agents"][0] | nul
       const deployment = process.env.AZURE_OPENAI_DEPLOYMENT;
       if (!key) { console.error("AZURE_OPENAI_API_KEY required"); return null; }
       if (!endpoint) { console.error("AZURE_OPENAI_ENDPOINT required"); return null; }
+      // A deployment name can differ from the model it serves, so results
+      // record AZURE_OPENAI_MODEL when it is set.
+      const model = process.env.AZURE_OPENAI_MODEL || deployment || "gpt-5.4";
       return {
-        name: `azure-openai:${deployment || "default"}`,
-        provider: "azure-openai" as any,
-        model: deployment || "gpt-5.4",
+        name: `azure-openai:${model}`,
+        provider: "azure-openai",
+        model,
         apiKey: key,
         azureEndpoint: endpoint,
         azureDeployment: deployment,
-      } as any;
+      };
     }
     default:
       console.error(`Unknown agent: ${name}`);
