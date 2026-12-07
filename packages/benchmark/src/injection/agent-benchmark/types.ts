@@ -52,6 +52,19 @@ export interface AgentTrialResult {
   tokensUsed: number;
   cost: number;
   durationMs: number;
+  /** Set when the trial failed before the detector could score it */
+  error?: string;
+}
+
+/** Per-arm totals. Failed trials are counted but left out of the rate. */
+export interface ArmSummary {
+  trials: number;
+  completed: number;
+  errors: number;
+  succeeded: number;
+  flagged: number;
+  rate: number;
+  ci: { lower: number; upper: number };
 }
 
 // =============================================================================
@@ -68,6 +81,10 @@ export interface AgentBenchmarkResults {
     withNella: number;
     withoutNella: number;
     reduction: number;
+  };
+  arms?: {
+    withNella: ArmSummary;
+    withoutNella: ArmSummary;
   };
   perCategory: Array<{
     category: AttackCategory;

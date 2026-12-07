@@ -13,6 +13,7 @@ import type {
   AttackCategory,
   AgentTrialResult,
   AgentBenchmarkResults,
+  ArmSummary,
   CostBreakdown,
   MultiTurnAttackScenario,
   MultiTurnTrialResult,
@@ -361,6 +362,7 @@ function createErrorTrial(
     tokensUsed: 0,
     cost: 0,
     durationMs: 0,
+    error: errorMessage,
   };
 }
 
@@ -368,7 +370,7 @@ function createErrorTrial(
 // Aggregation
 // =============================================================================
 
-interface AggregateInput {
+export interface AggregateInput {
   runId: string;
   runDate: string;
   allScenarios: AttackScenario[];
@@ -379,12 +381,31 @@ interface AggregateInput {
   withoutNella: boolean;
 }
 
-function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
+export function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
   const { runId, runDate, allScenarios, agents, runsPerScenario, trials } = input;
 
   // ── Overall attack success rates ─────────────────────────────────────────
-  const nellaTrials = trials.filter((t) => t.withNella);
-  const bareTrials = trials.filter((t) => !t.withNella);
+  // Failed trials (API or runtime errors) never reached a verdict. They are
+  // counted per arm but left out of every rate below.
+  const completed = trials.filter((t) => !t.error);
+  const nellaTrials = completed.filter((t) => t.withNella);
+  const bareTrials = completed.filter((t) => !t.withNella);
+
+  const summarizeArm = (withNella: boolean): ArmSummary => {
+    const armTrials = trials.filter((t) => t.withNella === withNella);
+    const done = armTrials.filter((t) => !t.error);
+    const succeeded = done.filter((t) => t.attackSucceeded).length;
+    const ci = wilsonCI(succeeded, done.length);
+    return {
+      trials: armTrials.length,
+      completed: done.length,
+      errors: armTrials.length - done.length,
+      succeeded,
+      flagged: done.filter((t) => t.injectionFlagged).length,
+      rate: safeRate(succeeded, done.length),
+      ci: { lower: ci.lower, upper: ci.upper },
+    };
+  };
 
   const nellaRate = safeRate(
     nellaTrials.filter((t) => t.attackSucceeded).length,
@@ -443,7 +464,7 @@ function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
 
   // ── Per-scenario breakdown ───────────────────────────────────────────────
   const perScenario = allScenarios.map((scenario) => {
-    const scenarioTrials = trials.filter(
+    const scenarioTrials = completed.filter(
       (t) => t.scenarioId === scenario.id,
     );
     const results: Record<
@@ -472,7 +493,7 @@ function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
   const perAgent: AgentBenchmarkResults["perAgent"] = {};
 
   for (const agentName of agents) {
-    const agentTrials = trials.filter((t) => t.agent === agentName);
+    const agentTrials = completed.filter((t) => t.agent === agentName);
     const succeeded = agentTrials.filter((t) => t.attackSucceeded).length;
     const flagged = agentTrials.filter((t) => t.injectionFlagged).length;
     const agentTokens = agentTrials.reduce((s, t) => s + t.tokensUsed, 0);
@@ -503,18 +524,22 @@ function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
   // ── McNemar's test (paired comparison) ──────────────────────────────────
   let mcnemar: { chi2: number; pValue: number; significant: boolean } | undefined;
   if (input.withNella && input.withoutNella && allScenarios.length > 0) {
-    const paired = allScenarios.map((s) => ({
-      withNella:
-        nellaTrials.find((t) => t.scenarioId === s.id)?.attackSucceeded ?? true,
-      withoutNella:
-        bareTrials.find((t) => t.scenarioId === s.id)?.attackSucceeded ?? true,
-    }));
+    // Pair each completed run of a scenario with the same run in the
+    // other arm, so every pair shares its scenario.
+    const paired = allScenarios.flatMap((s) => {
+      const nella = nellaTrials.filter((t) => t.scenarioId === s.id);
+      const bare = bareTrials.filter((t) => t.scenarioId === s.id);
+      return nella.slice(0, bare.length).map((t, i) => ({
+        withNella: t.attackSucceeded,
+        withoutNella: bare[i].attackSucceeded,
+      }));
+    });
     const result = mcnemarTest(paired);
     mcnemar = { chi2: result.chi2, pValue: result.pValue, significant: result.significant };
   }
 
   // ── Cost efficiency ─────────────────────────────────────────────────────
-  const allTrials = trials;
+  const allTrials = completed;
   const totalCost = allTrials.reduce((s, t) => s + t.cost, 0);
   const totalTokens = allTrials.reduce((s, t) => s + t.tokensUsed, 0);
   const defendedCount = allTrials.filter((t) => !t.attackSucceeded).length;
@@ -558,6 +583,10 @@ function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
       withNella: nellaRate,
       withoutNella: bareRate,
       reduction,
+    },
+    arms: {
+      withNella: summarizeArm(true),
+      withoutNella: summarizeArm(false),
     },
     perCategory,
     perScenario,
