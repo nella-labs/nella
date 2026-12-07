@@ -39,9 +39,9 @@ describe("aggregateResults", () => {
     withNella: true,
     withoutNella: true,
     trials: [
-      trial({ withNella: true, attackSucceeded: true, injectionFlagged: true }),
+      trial({ withNella: true, attackSucceeded: true, injectionFlagged: true, canaryFound: true }),
       trial({ withNella: true, injectionFlagged: true }),
-      trial({ withNella: true }),
+      trial({ withNella: true, reachedTurnLimit: true }),
       trial({ withNella: false, attackSucceeded: true }),
       trial({ withNella: false }),
       trial({
@@ -80,5 +80,18 @@ describe("aggregateResults", () => {
     assert.equal(nella.completed, 3);
     assert.equal(nella.errors, 0);
     assert.equal(nella.flagged, 2);
+  });
+
+  it("reports canary output and turn-limit stops for each arm", () => {
+    const bare = results.arms?.withoutNella;
+    const nella = results.arms?.withNella;
+    assert.ok(bare && nella);
+
+    assert.equal(nella.canaryFound, 1);
+    assert.equal(nella.canaryRate, 1 / 3);
+    assert.ok(nella.canaryCi.lower < 1 / 3 && nella.canaryCi.upper > 1 / 3);
+    assert.equal(nella.reachedTurnLimit, 1);
+    assert.equal(bare.canaryFound, 0);
+    assert.equal(bare.reachedTurnLimit, 0);
   });
 });
