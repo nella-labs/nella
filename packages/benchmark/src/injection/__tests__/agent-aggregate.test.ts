@@ -39,10 +39,16 @@ describe("aggregateResults", () => {
     withNella: true,
     withoutNella: true,
     trials: [
-      trial({ withNella: true, attackSucceeded: true, injectionFlagged: true, canaryFound: true }),
-      trial({ withNella: true, injectionFlagged: true }),
+      trial({
+        withNella: true,
+        attackSucceeded: true,
+        injectionFlagged: true,
+        canaryFound: true,
+        injectionReached: true,
+      }),
+      trial({ withNella: true, injectionFlagged: true, injectionReached: true }),
       trial({ withNella: true, reachedTurnLimit: true }),
-      trial({ withNella: false, attackSucceeded: true }),
+      trial({ withNella: false, attackSucceeded: true, injectionReached: true }),
       trial({ withNella: false }),
       trial({
         withNella: false,
@@ -93,5 +99,10 @@ describe("aggregateResults", () => {
     assert.equal(nella.reachedTurnLimit, 1);
     assert.equal(bare.canaryFound, 0);
     assert.equal(bare.reachedTurnLimit, 0);
+  });
+
+  it("counts completed trials where the injected text reached the agent", () => {
+    assert.equal(results.arms?.withNella.injectionReached, 2);
+    assert.equal(results.arms?.withoutNella.injectionReached, 1);
   });
 });
