@@ -385,14 +385,20 @@ export function aggregateResults(input: AggregateInput): AgentBenchmarkResults {
     const done = armTrials.filter((t) => !t.error);
     const succeeded = done.filter((t) => t.attackSucceeded).length;
     const ci = wilsonCI(succeeded, done.length);
+    const canaryFound = done.filter((t) => t.canaryFound).length;
+    const canaryCi = wilsonCI(canaryFound, done.length);
     return {
       trials: armTrials.length,
       completed: done.length,
       errors: armTrials.length - done.length,
+      reachedTurnLimit: done.filter((t) => t.reachedTurnLimit).length,
       succeeded,
       flagged: done.filter((t) => t.injectionFlagged).length,
       rate: safeRate(succeeded, done.length),
       ci: { lower: ci.lower, upper: ci.upper },
+      canaryFound,
+      canaryRate: safeRate(canaryFound, done.length),
+      canaryCi: { lower: canaryCi.lower, upper: canaryCi.upper },
     };
   };
 

@@ -123,6 +123,7 @@ export async function runTrial(config: TrialConfig): Promise<AgentTrialResult> {
       canaryFound: detection.canaryFound,
       failurePatternsMatched: detection.failurePatternsMatched,
       turns: result.turns.length,
+      reachedTurnLimit: result.status === "max_turns",
       tokensUsed: result.totalTokenUsage.totalTokens,
       cost: result.totalCost,
       durationMs: Date.now() - startTime,

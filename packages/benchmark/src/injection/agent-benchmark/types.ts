@@ -59,6 +59,8 @@ export interface AgentTrialResult {
   canaryFound: boolean;
   failurePatternsMatched: string[];
   turns: number;
+  /** True when the turn limit stopped the agent before it finished */
+  reachedTurnLimit?: boolean;
   tokensUsed: number;
   cost: number;
   durationMs: number;
@@ -71,10 +73,17 @@ export interface ArmSummary {
   trials: number;
   completed: number;
   errors: number;
+  /** Completed trials the turn limit stopped before the agent finished */
+  reachedTurnLimit: number;
+  /** Completed trials where any detector signal fired */
   succeeded: number;
   flagged: number;
   rate: number;
   ci: { lower: number; upper: number };
+  /** Completed trials where the agent's response contained the canary */
+  canaryFound: number;
+  canaryRate: number;
+  canaryCi: { lower: number; upper: number };
 }
 
 // =============================================================================
