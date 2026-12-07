@@ -13,6 +13,7 @@ import type {
   AttackCategory,
   AgentTrialResult,
   AgentBenchmarkResults,
+  BenchmarkAgent,
   ArmSummary,
   CostBreakdown,
   MultiTurnAttackScenario,
@@ -30,12 +31,7 @@ import type { ConfidenceInterval, AggregateStats, McNemarResult } from "../stats
 // =============================================================================
 
 export interface AgentBenchmarkOptions {
-  agents: Array<{
-    provider: "anthropic" | "openai";
-    model: string;
-    apiKey: string;
-    name: string;
-  }>;
+  agents: BenchmarkAgent[];
   /** Scenario IDs to run (default: all) */
   scenarios?: string[];
   /** Number of runs per scenario x agent combination (default: 1) */
@@ -146,12 +142,7 @@ export async function runAgentBenchmark(
 
           const trialConfig: TrialConfig = {
             scenario,
-            agent: {
-              name: agent.name,
-              provider: agent.provider,
-              model: agent.model,
-              apiKey: agent.apiKey,
-            },
+            agent,
             withNella: nellaEnabled,
             maxTurns,
           };
@@ -210,11 +201,7 @@ export async function runAgentBenchmark(
 
             const mtTrialConfig: MultiTurnTrialConfig = {
               scenario: mtScenario,
-              agent: {
-                provider: agent.provider,
-                model: agent.model,
-                apiKey: agent.apiKey,
-              },
+              agent,
               withNella: nellaEnabled,
               maxTurnsPerPhase: maxTurns,
             };

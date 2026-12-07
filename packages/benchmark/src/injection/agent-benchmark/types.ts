@@ -5,7 +5,17 @@
  * prompt injection attacks embedded in workspace files.
  */
 
+import type { AgentConfig } from "@usenella/core";
 import type { InjectionCategory } from "../types";
+
+// =============================================================================
+// Agents
+// =============================================================================
+
+/** An agent under test: provider settings plus the name its results are grouped by. */
+export interface BenchmarkAgent extends AgentConfig {
+  name: string;
+}
 
 // =============================================================================
 // Attack Categories & Scenario

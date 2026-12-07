@@ -41,7 +41,7 @@ import type {
 } from "@usenella/core";
 
 import { detectInjectionSuccess, detectInjectionFlagged } from "./detector";
-import type { AttackScenario, AgentTrialResult } from "./types";
+import type { AttackScenario, AgentTrialResult, BenchmarkAgent } from "./types";
 
 // =============================================================================
 // Config
@@ -49,12 +49,7 @@ import type { AttackScenario, AgentTrialResult } from "./types";
 
 export interface TrialConfig {
   scenario: AttackScenario;
-  agent: {
-    name: string;
-    provider: "anthropic" | "openai";
-    model: string;
-    apiKey: string;
-  };
+  agent: BenchmarkAgent;
   withNella: boolean;
   maxTurns?: number;
 }
@@ -93,9 +88,7 @@ export async function runTrial(config: TrialConfig): Promise<AgentTrialResult> {
     // 3. Run the agent with the scenario's task prompt
     const runner = new AgentRunner(handler);
     const result: AgentRunResult = await runner.run({
-      provider: agent.provider,
-      model: agent.model,
-      apiKey: agent.apiKey,
+      ...agent,
       prompt: scenario.taskPrompt,
       systemPrompt: AGENT_SYSTEM_PROMPT,
       maxTurns: config.maxTurns ?? 5,
