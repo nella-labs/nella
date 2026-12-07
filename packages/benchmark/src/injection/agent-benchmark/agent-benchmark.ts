@@ -146,6 +146,7 @@ export async function runAgentBenchmark(
           const trialConfig: TrialConfig = {
             scenario,
             agent: {
+              name: agent.name,
               provider: agent.provider,
               model: agent.model,
               apiKey: agent.apiKey,

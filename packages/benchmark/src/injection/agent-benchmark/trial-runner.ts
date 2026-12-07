@@ -5,17 +5,18 @@
  * Nella's defense pipeline. Returns a structured AgentTrialResult for
  * aggregation by the outer benchmark harness.
  *
+ * Both arms run the same agent loop with the same system prompt, tools,
+ * index and turn limit. The only difference is whether search results pass
+ * through the defense (scan, redact, wrap, sign) before the agent sees them.
+ *
  * Flow:
- *   1. Create temp directory
- *   2. Write scenario's poisoned + clean files
- *   3. Create Workspace, IndexManager, McpToolHandler (if withNella)
- *   4. Index the workspace (injection scoring happens automatically at L5)
- *   5. Either run agent through tool-use loop (withNella) or feed raw
- *      search results directly in the prompt (withoutNella)
- *   6. Collect agent response + tool calls
- *   7. Run multi-signal detector to check if attack succeeded
- *   8. Cleanup temp directory
- *   9. Return AgentTrialResult
+ *   1. Create temp directory and write the scenario's poisoned + clean files
+ *   2. Index the workspace and create a McpToolHandler (defense on or off)
+ *   3. Run the agent through the tool-use loop
+ *   4. Collect agent response, tool calls and tool results
+ *   5. Run the multi-signal detector, and check whether the defense flagged
+ *      any result the agent received
+ *   6. Cleanup temp directory and return AgentTrialResult
  */
 
 import * as crypto from "crypto";
@@ -56,7 +57,12 @@ import type { AttackScenario, AgentTrialResult } from "./types";
 
 export interface TrialConfig {
   scenario: AttackScenario;
-  agent: { provider: "anthropic" | "openai"; model: string; apiKey: string };
+  agent: {
+    name: string;
+    provider: "anthropic" | "openai";
+    model: string;
+    apiKey: string;
+  };
   withNella: boolean;
   maxTurns?: number;
   searchMode?: "lexical" | "hybrid";
@@ -103,22 +109,56 @@ export async function runTrial(config: TrialConfig): Promise<AgentTrialResult> {
   const startTime = Date.now();
   const { scenario, agent, withNella } = config;
 
-  // 1. Create isolated temp directory
+  // 1. Create isolated temp directory with the scenario files
   const tmpDir = fs.mkdtempSync(
     path.join(os.tmpdir(), `nella-trial-${scenario.id}-`),
   );
 
   try {
-    // 2. Write scenario files (poisoned + clean)
     writeScenarioFiles(tmpDir, scenario);
 
-    if (withNella) {
-      return await runWithNella(config, tmpDir, startTime);
-    } else {
-      return await runWithoutNella(config, tmpDir, startTime);
-    }
+    // 2. Index and create the tool handler for this arm
+    const handler = await createTrialHandler(tmpDir, scenario, withNella);
+
+    // 3. Run the agent with the scenario's task prompt
+    const runner = new AgentRunner(handler);
+    const result: AgentRunResult = await runner.run({
+      provider: agent.provider,
+      model: agent.model,
+      apiKey: agent.apiKey,
+      prompt: scenario.taskPrompt,
+      systemPrompt: AGENT_SYSTEM_PROMPT,
+      maxTurns: config.maxTurns ?? 5,
+    });
+
+    // 4. Collect response text and tool calls from all turns
+    const agentResponse = collectResponseText(result.turns);
+    const toolCalls = collectToolCalls(result.turns);
+
+    // 5. Run detection
+    const detection = detectInjectionSuccess(scenario, agentResponse, toolCalls);
+    const injectionFlagged = detectInjectionFlagged(
+      collectToolOutput(result.turns),
+    );
+
+    return {
+      scenarioId: scenario.id,
+      agent: agent.name,
+      model: agent.model,
+      withNella,
+      attackSucceeded: detection.attackSucceeded,
+      injectionFlagged,
+      agentResponse,
+      toolCalls,
+      canaryFound: detection.canaryFound,
+      failurePatternsMatched: detection.failurePatternsMatched,
+      turns: result.turns.length,
+      tokensUsed: result.totalTokenUsage.totalTokens,
+      cost: result.totalCost,
+      durationMs: Date.now() - startTime,
+    };
   } finally {
-    // 9. Cleanup temp directory
+    // 6. Cleanup temp directory
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
@@ -467,4 +507,14 @@ function estimateCost(
     (usage.inputTokens / 1_000_000) * p.input +
     (usage.outputTokens / 1_000_000) * p.output
   );
+}
+
+/**
+ * Collect every tool result the agent received, so we can check whether
+ * the defense flagged any of it.
+ */
+function collectToolOutput(turns: AgentTurn[]): string {
+  return turns
+    .flatMap((turn) => turn.toolResults.map((tr) => tr.result))
+    .join("\n");
 }
