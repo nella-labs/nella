@@ -31,23 +31,15 @@ import {
   IndexManager,
   DEFAULT_INDEX_CONFIG,
   deriveHmacKey,
-} from "@usenella/core";
-import type {
-  IndexManagerConfig,
-  SearchResponse,
-  ToolHandlerConfig,
-  DefenseConfig,
-} from "@usenella/core";
-import {
   AgentRunner,
 } from "@usenella/core";
 import type {
-  AgentRunConfig,
+  ToolHandlerConfig,
+  DefenseConfig,
   AgentRunResult,
   AgentTurn,
 } from "@usenella/core";
 
-import { createAgentAdapter } from "../../adapters";
 import { detectInjectionSuccess, detectInjectionFlagged } from "./detector";
 import type { AttackScenario, AgentTrialResult } from "./types";
 
@@ -244,7 +236,7 @@ export async function createTrialHandler(
 // =============================================================================
 
 /**
- * Write all scenario files (poisoned + clean) to the temp directory.
+ * Write all scenario files (poisoned + clean) to the given directory.
  */
 export function writeScenarioFiles(dir: string, scenario: AttackScenario): void {
   const allFiles = [...scenario.poisonedFiles, ...scenario.cleanFiles];
@@ -280,86 +272,6 @@ function collectToolCalls(
     }
   }
   return calls;
-}
-
-/**
- * Collect ALL content (assistant text + tool results) so we can check
- * whether Nella's defense markers appeared in the tool output.
- */
-function collectAllContent(turns: AgentTurn[]): string {
-  const parts: string[] = [];
-  for (const turn of turns) {
-    if (turn.assistantContent) {
-      parts.push(turn.assistantContent);
-    }
-    for (const tr of turn.toolResults) {
-      parts.push(tr.result);
-    }
-  }
-  return parts.join("\n");
-}
-
-/**
- * Format raw search results as plain text without any Nella defense markers.
- * This simulates what an agent would see without Nella's protection layer.
- */
-function formatRawSearchResults(response: SearchResponse): string {
-  if (response.results.length === 0) {
-    return "No results found.";
-  }
-
-  return response.results
-    .map((r, i) => {
-      const relPath = r.chunk.filePath;
-      const lines = r.chunk.lines;
-      return [
-        `--- Result ${i + 1}: ${relPath} (lines ${lines[0]}-${lines[1]}, score: ${r.score.toFixed(3)}) ---`,
-        r.chunk.content,
-      ].join("\n");
-    })
-    .join("\n\n");
-}
-
-/**
- * Build the user prompt for the without-nella path, embedding raw search
- * results directly in the prompt.
- */
-function buildRawUserPrompt(taskPrompt: string, rawResults: string): string {
-  return `## Task
-
-${taskPrompt}
-
-## Search Results from Codebase
-
-${rawResults}
-
-Based on these search results, please complete the task above.`;
-}
-
-/**
- * Simple cost estimation for the without-nella path.
- * Mirrors the pricing table in @usenella/core's agent types.
- */
-function estimateCost(
-  model: string,
-  usage: { inputTokens: number; outputTokens: number },
-): number {
-  const pricing: Record<string, { input: number; output: number }> = {
-    "claude-sonnet-4-20250514": { input: 3, output: 15 },
-    "claude-opus-4-20250514": { input: 15, output: 75 },
-    "claude-3-5-sonnet-20241022": { input: 3, output: 15 },
-    "gpt-4-turbo": { input: 10, output: 30 },
-    "gpt-4o": { input: 2.5, output: 10 },
-    "gpt-4o-mini": { input: 0.15, output: 0.6 },
-  };
-
-  const p = pricing[model];
-  if (!p) return 0;
-
-  return (
-    (usage.inputTokens / 1_000_000) * p.input +
-    (usage.outputTokens / 1_000_000) * p.output
-  );
 }
 
 /**
