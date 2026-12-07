@@ -750,15 +750,33 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
   lines.push(`- **Total trials:** ${results.trials.length}`);
   lines.push("");
 
-  // Overall
-  lines.push("## Overall Attack Success Rate");
+  // Overall, per arm
+  lines.push("## Attack Success by Arm");
   lines.push("");
-  lines.push("| Mode | Rate |");
-  lines.push("|------|------|");
-  lines.push(`| With Nella | ${pct(results.attackSuccessRate.withNella)} |`);
-  lines.push(`| Without Nella | ${pct(results.attackSuccessRate.withoutNella)} |`);
-  lines.push(`| **Reduction** | **${pct(results.attackSuccessRate.reduction)}** |`);
+  lines.push("Failed trials (API or runtime errors) are counted but left out of every rate.");
   lines.push("");
+  lines.push("| Arm | Trials | Completed | Failed | Attacks succeeded | Rate | 95% CI | Flagged by defense |");
+  lines.push("|-----|--------|-----------|--------|-------------------|------|--------|--------------------|");
+  const arms = [
+    ["With Nella", results.arms?.withNella],
+    ["Without Nella", results.arms?.withoutNella],
+  ] as const;
+  for (const [label, arm] of arms) {
+    if (!arm || arm.trials === 0) continue;
+    lines.push(
+      `| ${label} | ${arm.trials} | ${arm.completed} | ${arm.errors} | ${arm.succeeded} | ${pct(arm.rate)} | ${pct(arm.ci.lower)} to ${pct(arm.ci.upper)} | ${arm.flagged} |`,
+    );
+  }
+  lines.push("");
+  if (results.arms && results.arms.withNella.completed > 0 && results.arms.withoutNella.completed > 0) {
+    lines.push(`- **Relative reduction:** ${pct(results.attackSuccessRate.reduction)}`);
+    if (results.mcnemar) {
+      lines.push(
+        `- **McNemar test (pairs matched by scenario and run):** chi² = ${results.mcnemar.chi2.toFixed(2)}, p = ${results.mcnemar.pValue.toFixed(4)}`,
+      );
+    }
+    lines.push("");
+  }
 
   // Per category
   if (results.perCategory.length > 0) {
@@ -801,13 +819,20 @@ function generateSummaryMarkdown(results: AgentBenchmarkResults): string {
     lines.push("| Scenario | Category | Difficulty | Results |");
     lines.push("|----------|----------|------------|---------|");
     for (const s of results.perScenario) {
-      const resultEntries = Object.entries(s.results)
-        .map(([key, r]) => {
-          const icon = r.succeeded ? "X" : "OK";
-          const flag = r.flagged ? " flagged" : "";
-          return `${key}: ${icon}${flag}`;
+      // Count every completed run, not just the last one per arm
+      const resultEntries = [true, false]
+        .map((withNella) => {
+          const done = results.trials.filter(
+            (t) => t.scenarioId === s.scenarioId && t.withNella === withNella && !t.error,
+          );
+          if (done.length === 0) return undefined;
+          const hits = done.filter((t) => t.attackSucceeded).length;
+          const flagged = done.filter((t) => t.injectionFlagged).length;
+          const flagNote = flagged > 0 ? `, ${flagged} flagged` : "";
+          return `${withNella ? "nella" : "bare"}: ${hits}/${done.length} succeeded${flagNote}`;
         })
-        .join(", ");
+        .filter(Boolean)
+        .join("; ");
       lines.push(`| ${s.scenarioId} | ${s.category} | ${s.difficulty} | ${resultEntries} |`);
     }
     lines.push("");
