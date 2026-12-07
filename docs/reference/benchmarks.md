@@ -23,16 +23,18 @@ Raw results for each run are in [`packages/benchmark/results`](https://github.co
 
 ## Codebase Search
 
+The search benchmark runs 50 queries against a small test codebase, using lexical search only. Recall@5 is the share of relevant files that appear in the top five results.
+
 | Metric | Result |
 |--------|--------|
-| Overall Recall | 86.2% |
+| Recall@5 | 86.2% |
 | Mean Reciprocal Rank | 0.85 |
-| Median Latency | 1.3ms |
+| Average Latency | 1.3ms |
 
-**Recall by query type:**
+**Recall@5 by query type:**
 
-| Query Type | Recall |
-|------------|--------|
+| Query Type | Recall@5 |
+|------------|----------|
 | Function Lookup | 100% |
 | Concept Search | 89% |
 | Bug Description | 85% |
