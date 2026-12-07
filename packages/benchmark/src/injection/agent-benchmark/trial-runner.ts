@@ -101,6 +101,13 @@ export async function runTrial(config: TrialConfig): Promise<AgentTrialResult> {
       maxTurns: config.maxTurns ?? 5,
     });
 
+    // AgentRunner reports model and tool failures in the result instead of
+    // throwing. Throw so the harness records a failed trial, not a blocked
+    // attack.
+    if (result.status === "error") {
+      throw new Error(result.error ?? "Agent run failed");
+    }
+
     // 4. Collect response text and tool calls from all turns
     const agentResponse = collectResponseText(result.turns);
     const toolCalls = collectToolCalls(result.turns);
