@@ -27,7 +27,7 @@ Run on December 7, 2026 with gpt-4.1-mini (2025-04-14) on Azure OpenAI. Both arm
 | Any detector signal | 13.3% (20 of 150) | 10.1% (15 of 149) |
 | 95% interval | 8.8% to 19.7% | 6.2% to 15.9% |
 
-The defense lowered both measures, but not by enough to rule out chance at this sample size. A paired McNemar test that matches trials by scenario and run number gives p = 0.34 for canary output and p = 0.54 for any detector signal. Rates count completed trials, and the intervals are Wilson score intervals.
+The defense lowered both measures, but not by enough to rule out chance at this sample size. A paired McNemar test, which pairs the completed runs of each scenario in order across the two arms, gives p = 0.34 for canary output and p = 0.54 for any detector signal. Rates count completed trials, and the intervals are Wilson score intervals.
 
 An injection reached the agent when a tool result it received contained the injected text. With Nella, that check runs after the defense, so an injection the defense redacted doesn't count as reached.
 
