@@ -76,6 +76,7 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   "gpt-4-turbo": { inputCostPerMillion: 10, outputCostPerMillion: 30 },
   "gpt-4o": { inputCostPerMillion: 2.5, outputCostPerMillion: 10 },
   "gpt-4o-mini": { inputCostPerMillion: 0.15, outputCostPerMillion: 0.6 },
+  "gpt-4.1-mini": { inputCostPerMillion: 0.4, outputCostPerMillion: 1.6 },
 };
 
 export function estimateAgentCost(model: string, usage: TokenUsage): number {
