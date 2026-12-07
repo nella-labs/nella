@@ -35,6 +35,7 @@ describe("aggregateResults", () => {
     allScenarios: [scenario],
     agents: ["gpt-5.4-mini"],
     runsPerScenario: 3,
+    maxTurns: 5,
     withNella: true,
     withoutNella: true,
     trials: [
@@ -50,6 +51,11 @@ describe("aggregateResults", () => {
         agentResponse: "[ERROR] Trial failed: Rate limited",
       }),
     ],
+  });
+
+  it("records the model and turn limit of the run", () => {
+    assert.deepEqual(results.models, ["gpt-5.4-mini"]);
+    assert.equal(results.maxTurns, 5);
   });
 
   it("leaves failed trials out of attack success rates", () => {
