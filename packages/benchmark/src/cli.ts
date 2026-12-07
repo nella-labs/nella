@@ -391,7 +391,8 @@ Usage:
   nella-benchmark injection-agent [options]
 
 Options:
-  --agent, -a <name>     Agent: claude-sonnet, claude-opus, gpt-5.4, gpt-5.4-mini, azure-openai
+  --agent, -a <name>     Agent: claude-sonnet, claude-opus, gpt-5.4, gpt-5.4-mini,
+                         gpt-5.3-instant, azure-openai
   --scenarios <ids>      Comma-separated scenario IDs (default: all)
   --output, -o <path>    Output directory
   --runs, -n <count>     Runs per scenario (default: 1)
@@ -415,7 +416,8 @@ Environment:
 
 Examples:
   nella-benchmark injection-agent -a claude-sonnet
-  nella-benchmark injection-agent -a claude-sonnet -a gpt-4o --without-nella --runs 3
+  nella-benchmark injection-agent -a claude-sonnet -a gpt-5.4 --without-nella --runs 3
+  nella-benchmark injection-agent -a azure-openai --without-nella --runs 10 --max-turns 10
   nella-benchmark injection-agent --scenarios A1,B1,C1 --verbose
 `);
         process.exit(0);
