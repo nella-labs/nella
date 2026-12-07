@@ -314,6 +314,7 @@ interface InjectionAgentArgs {
   scenarios?: string[];
   outputDir: string;
   runs: number;
+  maxTurns?: number;
   withNella: boolean;
   withoutNella: boolean;
   verbose: boolean;
@@ -357,6 +358,9 @@ function parseInjectionAgentArgs(argv: string[]): InjectionAgentArgs {
       case "-n":
         result.runs = parseInt(argv[++i], 10);
         break;
+      case "--max-turns":
+        result.maxTurns = parseInt(argv[++i], 10);
+        break;
       case "--without-nella":
         result.withoutNella = true;
         break;
@@ -391,6 +395,7 @@ Options:
   --scenarios <ids>      Comma-separated scenario IDs (default: all)
   --output, -o <path>    Output directory
   --runs, -n <count>     Runs per scenario (default: 1)
+  --max-turns <count>    Agent turn limit per trial, the same in both arms (default: 5)
   --without-nella        Also run without nella for A/B comparison
   --multi-turn           Also run multi-turn attack chain scenarios
   --upload               Upload results to Cloud SQL after benchmark
@@ -483,6 +488,7 @@ async function runInjectionAgent(argv: string[]) {
     agents: args.agents,
     scenarios: args.scenarios,
     runsPerScenario: args.runs,
+    maxTurns: args.maxTurns,
     withNella: args.withNella,
     withoutNella: args.withoutNella,
     outputDir: args.outputDir,
